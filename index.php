@@ -1,68 +1,116 @@
+<?php include 'Views/Templates/header.php'; ?>
 <?php
-declare(strict_types=1);
+$isAuth  = !empty($_SESSION['user']);
+$lockCls = $isAuth ? '' : ' need-auth';
 
-if (session_status() === PHP_SESSION_NONE) { session_start(); }
+// Base para construir links de paginación conservando filtros
+$qs = $_GET; unset($qs['page']);
+$qsBase = http_build_query($qs);
+$base   = BASE_URL.'Cursos'.(strlen($qsBase)?'?'.$qsBase.'&':'?');
+?>
+<div class="container py-4">
+  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+    <h1 class="fw-bold m-0">Catálogo de cursos</h1>
 
-// Modo desarrollo (desactívalo en prod)
-error_reporting(E_ALL);
-ini_set('display_errors', '1');
+    <form class="d-flex flex-wrap gap-2 align-items-center" method="get" action="<?= BASE_URL ?>Cursos" id="catalogoForm"><?= csrf_field(); ?>
+      <select name="cat" class="form-select bg-black text-light" style="min-width:160px">
+        <option value="">Todas las categorías</option>
+        <?php foreach (($categorias ?? []) as $c): ?>
+          <option value="<?= $c ?>" <?= (($filtro_cat ?? '')===$c?'selected':'') ?>><?= $c ?></option>
+        <?php endforeach; ?>
+      </select>
 
-// Autoload de Composer si existe
-if (file_exists(__DIR__ . '/vendor/autoload.php')) {
-    require_once __DIR__ . '/vendor/autoload.php';
-}
+      <select name="lvl" class="form-select bg-black text-light" style="min-width:160px">
+        <option value="">Todos los niveles</option>
+        <?php foreach (($niveles ?? []) as $n): ?>
+          <option value="<?= $n ?>" <?= (($filtro_lvl ?? '')===$n?'selected':'') ?>><?= ucfirst($n) ?></option>
+        <?php endforeach; ?>
+      </select>
 
-// Core del proyecto
-require_once __DIR__ . "/Config/Config.php";
-require_once __DIR__ . "/System/Controller.php";
-require_once __DIR__ . "/System/Conexion.php";
-require_once __DIR__ . "/System/Mysql.php";
-require_once __DIR__ . "/System/Middleware.php";
-require_once __DIR__ . "/Helpers/Helpers.php";
+      <input type="text" name="q" class="form-control bg-black text-light" placeholder="Buscar…" value="<?= htmlspecialchars($busqueda ?? '') ?>" style="min-width:220px">
 
-// Autoload simple para Controllers/Models/Config/System
-spl_autoload_register(function ($class) {
-    $paths = ['Controllers', 'Models', 'Config', 'System'];
-    foreach ($paths as $p) {
-        $file = __DIR__ . "/{$p}/{$class}.php";
-        if (is_file($file)) { require_once $file; return; }
-    }
-});
+      <select name="sort" class="form-select bg-black text-light">
+        <option value="recientes"  <?= ($sort==='recientes'?'selected':'') ?>>Recientes</option>
+        <option value="populares"  <?= ($sort==='populares'?'selected':'') ?>>Populares</option>
+        <option value="titulo"     <?= ($sort==='titulo'   ?'selected':'') ?>>Título (A–Z)</option>
+      </select>
 
-// URL limpia
-$rawUrl = $_GET['url'] ?? '';
-$path   = trim(filter_var($rawUrl, FILTER_SANITIZE_URL), '/');
-// ¡No quites guiones salvo que lo necesites!
-// $path = str_replace('-', '', $path);
+      <select name="per" class="form-select bg-black text-light">
+        <?php foreach ([6,9,12,18] as $n): ?>
+          <option value="<?= $n ?>" <?= ($per==$n?'selected':'') ?>><?= $n ?>/página</option>
+        <?php endforeach; ?>
+      </select>
 
-$parts = ($path === '') ? [] : explode('/', $path);
+      <button class="btn btn-outline-light"><i class="bi bi-search"></i></button>
+    </form>
+  </div>
 
-// Resolver destino
-$controllerName = !empty($parts[0]) ? ucfirst($parts[0]) : 'Home';
-$methodName     = $parts[1] ?? 'index';
-$args           = array_slice($parts, 2);
+  <?php if (empty($cursos)): ?>
+    <div class="alert alert-dark border-secondary">No encontramos cursos con esos filtros.</div>
+  <?php else: ?>
+    <div class="row g-3" id="catalogo-grid">
+      <?php foreach ($cursos as $c):
+        $img = !empty($c['portada'])
+              ? BASE_URL . 'Assets/imagen/cursos/' . $c['portada']
+              : BASE_URL . 'Assets/imagen/usuario.png';
+        $href = $isAuth ? (BASE_URL.'Cursos/ver/'.(int)$c['id']) : '#';
+        $alum = (int)($c['alumnos'] ?? 0);
+        $less = (int)($c['total_lecciones'] ?? 0);
+      ?>
+      <div class="col-md-6 col-xl-4">
+        <div class="card bg-dark border-secondary h-100" data-cat="<?= htmlspecialchars($c['categoria']) ?>" data-lvl="<?= htmlspecialchars($c['nivel']) ?>">
+          <img src="<?= $img ?>" class="card-img-top" style="aspect-ratio:16/9; object-fit:cover" alt="Portada">
 
-// ⚠️ Protecciones (login/CSRF) ahora que ya sabemos controlador+método
-Middleware::guard($controllerName, $methodName);
+          <div class="card-body d-flex flex-column">
+            <div class="d-flex justify-content-between align-items-start">
+              <h5 class="card-title mb-1"><?= htmlspecialchars($c['titulo']) ?></h5>
+              <span class="badge bg-secondary"><?= htmlspecialchars($c['categoria']) ?></span>
+            </div>
+            <div class="text-secondary small mb-2">
+              <?= ucfirst($c['nivel']) ?> · <?= $less ?> lecciones · <i class="bi bi-people"></i> <?= $alum ?> alumnos
+            </div>
+            <?php if (!empty($c['resumen'])): ?>
+              <p class="text-secondary small mb-3"><?= htmlspecialchars($c['resumen']) ?><?= strlen($c['resumen'])>=160?'…':'' ?></p>
+            <?php endif; ?>
 
-// Resolver controlador
-$controllerFile = __DIR__ . "/Controllers/{$controllerName}.php";
-if (!is_file($controllerFile)) {
-    http_response_code(404);
-    exit("<h1>404</h1><p>Controlador '{$controllerName}' no encontrado.</p>");
-}
-require_once $controllerFile;
+            <div class="mt-auto">
+              <a href="<?= $href ?>" 
+                 class="btn btn-primary w-100<?= $lockCls ?>" 
+                 data-target="<?= htmlspecialchars($c['titulo']) ?>">
+                <i class="bi bi-play-fill me-1"></i> Ver curso
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <?php endforeach; ?>
+    </div>
 
-if (!class_exists($controllerName)) {
-    http_response_code(500);
-    exit("<h1>Error</h1><p>La clase '{$controllerName}' no está definida.</p>");
-}
-
-$controller = new $controllerName();
-
-if (!method_exists($controller, $methodName)) {
-    http_response_code(404);
-    exit("<h1>404</h1><p>Método '{$methodName}' no encontrado en '{$controllerName}'.</p>");
-}
-
-$controller->$methodName(...$args);
+    <!-- Paginación -->
+    <?php if (($total_pages ?? 1) > 1): ?>
+      <nav class="mt-3">
+        <ul class="pagination pagination-sm justify-content-center">
+          <li class="page-item <?= ($page<=1?'disabled':'') ?>">
+            <a class="page-link" href="<?= $base.'page='.max(1,$page-1) ?>" aria-label="Anterior"><span aria-hidden="true">&laquo;</span></a>
+          </li>
+          <?php
+            $start = max(1, $page-2);
+            $end   = min($total_pages, $page+2);
+            for ($p=$start; $p<=$end; $p++):
+          ?>
+            <li class="page-item <?= ($p==$page?'active':'') ?>">
+              <a class="page-link" href="<?= $base.'page='.$p ?>"><?= $p ?></a>
+            </li>
+          <?php endfor; ?>
+          <li class="page-item <?= ($page>=$total_pages?'disabled':'') ?>">
+            <a class="page-link" href="<?= $base.'page='.min($total_pages,$page+1) ?>" aria-label="Siguiente"><span aria-hidden="true">&raquo;</span></a>
+          </li>
+        </ul>
+      </nav>
+      <div class="text-center text-secondary small">
+        Mostrando <?= count($cursos) ?> de <?= (int)$total ?> cursos · Página <?= (int)$page ?>/<?= (int)$total_pages ?>
+      </div>
+    <?php endif; ?>
+  <?php endif; ?>
+</div>
+<?php include 'Views/Templates/footer.php'; ?>

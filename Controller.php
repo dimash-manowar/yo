@@ -7,24 +7,57 @@ class Controller
     public function __construct()
     {
         $this->loadModel();
+        
     }
 
-    // Cargar vista con header y footer automáticamente
-    public function view($view, $data = [])
+    public function view(string $view, array $data = []): void
     {
-        extract($data);
+        if (is_array($data)) extract($data);
 
-        // Ruta física del archivo de vista
-        $filePath = BASE_PATH . "Views/" . $view . ".php";
+        $base = BASE_PATH . "Views/";
+        $file = $base . $view . ".php";
 
-        if (file_exists($filePath)) {
-            include BASE_PATH . 'Views/Templates/header.php';
-            include $filePath;
-            include BASE_PATH . 'Views/Templates/footer.php';
-        } else {
-            die("La vista '$view' no existe en: $filePath");
+        if (!file_exists($file)) {
+            die("❌ La vista '$view' no existe en: $file");
         }
+
+        // Global header/footer
+        include $base . 'Templates/header.php';
+        include $file;
+        include $base . 'Templates/footer.php';
     }
+
+    public function getView($controller, string $view, $data = [], string $scope = ""): void
+    {
+        if (is_array($data)) extract($data);
+
+        $base = BASE_PATH . "Views/";
+        $viewFile = $base . ucfirst(is_string($controller) ? $controller : get_class($controller)) . "/" . $view . ".php";
+
+        // Layout por scope
+        if ($scope === 'usuario') {
+            $viewFile = $base . "Usuario/" . $view . ".php";
+            $header   = $base . "Usuario/layout/headerUser.php";
+            $footer   = $base . "Usuario/layout/footerUser.php";
+        } elseif ($scope === 'admin') {
+            $viewFile = $base . "Admin/" . $view . ".php";
+            $header   = $base . "Admin/layout/headerAdmin.php";
+            $footer   = $base . "Admin/layout/footerAdmin.php";
+        } else {
+            $header   = $base . "Templates/header.php";
+            $footer   = $base . "Templates/footer.php";
+        }
+
+        if (!file_exists($viewFile)) {
+            die("❌ La vista '$viewFile' no existe.");
+        }
+
+        if (isset($header) && file_exists($header)) include $header;
+        include $viewFile;
+        if (isset($footer) && file_exists($footer)) include $footer;
+    }
+
+
 
 
 
